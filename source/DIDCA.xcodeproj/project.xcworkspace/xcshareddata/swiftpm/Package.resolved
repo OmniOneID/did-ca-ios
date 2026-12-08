@@ -15,7 +15,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/OmniOneID/did-proximity-sdk-ios",
       "state" : {
-        "revision" : "8dbfdae5aa35f42f3883b31ca1ca2c6317949a13",
+        "revision" : "b7472707b6be042bfdb075bc21d92f3ec2e6c406",
         "version" : "3.0.0"
       }
     },

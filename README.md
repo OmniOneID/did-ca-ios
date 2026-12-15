@@ -7,21 +7,28 @@
 ## Overview
 This document is a guide for using the OpenDID authentication client, and provides users with the ability to create, store, and manage the WalletToken, Lock/Unlock, Key, DID Document, and Verifiable Credential (hereinafter referred to as VC) information required for OpenDID.
 
+In addition to the OpenDID protocol, the app supports the OpenID for Verifiable Credentials family — credential issuance over OpenID4VCI (pre-authorized code flow, including `tx_code`) and presentation over OpenID4VP — as well as SD-JWT VC credentials and Token Status List based revocation/suspension checks.
+
+mDoc credentials can also be presented in person to a nearby reader (ISO/IEC 18013-5 proximity presentation: QR engagement followed by a BLE session), using the OmniOne proximity SDK.
+
 
 ## S/W Specifications
-| Category         | Details                     |
-|------------------|-----------------------------|
-| OS               | iOS 15                      |
-| Language         | Swift 5.8                   |
-| IDE              | Xcode 26.0.1                |
-| Build System     | Xcode Basic build system    |
-| Compatibility    | iOS 15 or higher            |
-| Test Environment | iPhone 15 (17.5) Simulator  |
+| Category         | Details                                         |
+|------------------|-------------------------------------------------|
+| OS               | iOS 17                                          |
+| Language         | Swift 5                                         |
+| UI Framework     | SwiftUI                                         |
+| IDE              | Xcode 27.2                                      |
+| Build System     | Xcode Basic build system                        |
+| Compatibility    | iOS 17 or higher                                |
+| Test Environment | iPhone Simulator (iOS 17.5) and physical device |
 
 ## Clone and checkout the DIDCA project
 ```git
 git clone https://github.com/OmniOneID/did-ca-ios.git
 ```
+
+The Xcode project lives under the `source` directory — open `source/DIDCA.xcodeproj`.
 
 ## Build Method
 How to compile and test your app using Xcode's default build system.
@@ -40,21 +47,40 @@ How to compile and test your app using Xcode's default build system.
 
 
 ## SDK Application Method
-Below, we refer to `iOS framework as DIDWalletSDK`. We recommend that you clone and check out the DIDWalletSDK project, then either download the latest version from the release folder or use SPM.
-```
-git https://github.com/OmniOneID/did-client-sdk-ios
-```
-- `DIDWalletSDK.framework`
+The app depends on two OmniOne SDKs, both resolved through SPM.
+
+| SDK | Repository | Product used by the app | Version |
+|-----|------------|-------------------------|---------|
+| Wallet SDK (below, `DIDWalletSDK`) | `https://github.com/OmniOneID/did-client-sdk-ios` | `DIDWalletSDK` | 3.0.0 (exact) |
+| Proximity SDK | `https://github.com/OmniOneID/did-proximity-sdk-ios` | `MdocDevice` | 3.0.0 (exact) |
+
+`MdocDevice` is the holder-side product of the proximity SDK (package `MdocProximitySDK`) and re-exports `MdocProximityCore`, so `import MdocDevice` is all the proximity code needs.
 
 <br>
 
 Please refer to the respective links for their own licenses for third-party libraries used by SDKs.
 <br>
 [Client SDK License-dependencies](https://github.com/OmniOneID/did-client-sdk-ios/blob/main/dependencies-license.md)
+<br>
+[Proximity SDK License-dependencies](https://github.com/OmniOneID/did-proximity-sdk-ios/blob/main/dependencies-license.md)
                                 
 <br>
 
 ## How to apply DIDWalletSDK framework to DIDCA project in Xcode
+
+### Apply Framework via SPM (recommended)
+
+This is how the DIDCA project itself resolves both SDKs — the dependencies are already declared in `source/DIDCA.xcodeproj`, each pinned to an exact release version, so a fresh clone needs no manual step. To wire them into another project:
+
+- In the app project’s `Package Dependencies`, click the `+` to add the following items.
+```text
+https://github.com/OmniOneID/did-client-sdk-ios.git
+https://github.com/OmniOneID/did-proximity-sdk-ios.git
+```
+- Choose a version rule for each: DIDCA uses **Exact Version 3.0.0** for the wallet SDK and **Exact Version 3.0.0** for the proximity SDK.
+- Add `DIDWalletSDK` and `MdocDevice` to your target. The proximity SDK is needed only for in-person mDoc presentation.
+- `OrderedCollections` (Swift Collections) is pulled in transitively by the wallet SDK, so it does not need to be added by hand.
+<br>
 
 ### Using the framework’s own application method.
 
@@ -84,55 +110,45 @@ Please refer to the respective links for their own licenses for third-party libr
 
 4. Add dependencies to SPM
 
-- DIDWalletSDK has a dependency on Swift Collections.
-- If the framework is added via SPM, the dependency is included automatically, so this does not apply.
-- In the app project’s `Package Dependencies`, click the `+` to add the following items.
-```text
-https://github.com/apple/swift-collections.git
-Exact Version 1.1.4
-```
-- In the **Choose Package Products** screen, select **OrderedCollections** and set **Add to Target** to your app target.
-
-### Apply Framework via SPM
-
-- In the app project’s `Package Dependencies`, click the `+` to add the following items.
-```text
-https://github.com/OmniOneID/did-client-sdk-ios.git
-```
-- Select **Version ≥ 2.0.1** (or choose a version rule such as “Up to Next Major”).
-- Add the package to your target.
-<br>
+- No additional package is required. Swift Collections is linked statically into the xcframework and no longer appears in the SDK’s public interface, so it does not have to be declared by the app.
+- Earlier releases exposed `OrderedCollections` through the public API and asked you to add `https://github.com/apple/swift-collections.git` at `Exact Version 1.1.4`. From v3.0.0 that declaration can be removed; keep it only if your app uses Swift Collections directly.
 
 ### Import and Use
 
-First, modify the URL information for each business in the URLs.swift file.
+First, set the server address for each business. The build defaults are the `defaultValue`s of `ServerEndpoint` in `source/DIDCA/Logic/Constants/URLs.swift`. The values below point at a development LAN and must be replaced with your own deployment — onboarding, issuance and presentation all fail until these hosts are reachable.
 ```swift
-struct URLs
-{
-    public static let TAS_URL       : String = "http://192.168.3.130:18090"
-    public static let VERIFIER_URL  : String = "http://192.168.3.130:18092"
-    public static let CAS_URL       : String = "http://192.168.3.130:18094"
-    public static let WALLET_URL    : String = "http://192.168.3.130:18095"
-    public static let API_URL       : String = "http://192.168.3.130:18093"
-    public static let DEMO_URL      : String = "http://192.168.3.130:18099"
+nonisolated enum ServerEndpoint: String, CaseIterable, Sendable {
+    case tas, cas, apiGateway, wallet, verifier, demo
+
+    var defaultValue: String {
+        switch self {
+        case .tas:        "http://192.168.3.110:8090"
+        case .cas:        "http://192.168.3.110:8094"
+        case .apiGateway: "http://192.168.3.110:8093"
+        case .wallet:     "http://192.168.3.110:8095"
+        case .verifier:   "http://192.168.3.110:8092"
+        case .demo:       "http://192.168.3.110:8099"
+        }
+    }
 }
 ```
+The addresses can also be changed at run time without rebuilding: on first launch the app offers **Use default** or **Server settings**, and later the **Settings › Server URL** screen saves a custom address per endpoint. A saved address layers on top of the build default (resetting returns to it) and applies from the next request, because `URLs.TAS_URL` and the other accessors read the stored value every time.
 
 And you need to use the DIDWalletSDK module in your project's source files. Import it at the top of the source file that contains the class or method you want to use, like this:
 ```swift
 import DIDWalletSDK
 ```
-The functionality provided by DIDWalletSDK is now available in source code.
+The functionality provided by DIDWalletSDK is now available in source code. Most SDK calls need a wallet token; DIDCA issues one through `TokenGenerator.requestWalletToken(purpose:)`, which performs the CAS handshake for the stored user id.
 ```swift
 Task { @MainActor in
     do {
-        let hWalletToken = try await SDKUtils.createWalletToken(purpose: WalletTokenPurposeEnum.LIST_VC, userId: Properties.getUserId()!)
+        let hWalletToken = try await TokenGenerator.requestWalletToken(purpose: .LIST_VC)
 
-        guard let credentials = try WalletAPI.shared.getAllCredentials(hWalletToken: hWalletToken) else {    
+        guard let credentials = try WalletAPI.shared.getAllCredentials(hWalletToken: hWalletToken) else {
             return
         }
-        for credential in self.credentials {
-            print("vc: \(try! credential.toJson())")
+        for credential in credentials {
+            print("vc: \(try credential.toJson())")
         }
     } catch let error as WalletSDKError {
         print("error code: \(error.code), message: \(error.message)")
@@ -145,6 +161,7 @@ Task { @MainActor in
     }
 }
 ```
+SD-JWT VC credentials issued over OpenID4VCI are stored separately from W3C VCs and are read with `WalletAPI.shared.getAllOID4VCs(hWalletToken:)`.
 
 ### Build and Test
 
@@ -179,3 +196,4 @@ Please read [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_
 ## License
 [Apache 2.0](LICENSE)
 
+The bundled Pretendard font is licensed under the [SIL Open Font License 1.1](source/DIDCA/Assets/PretendardVariable-OFL.txt), not Apache 2.0. See [dependencies-license.md](dependencies-license.md).
